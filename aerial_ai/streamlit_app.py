@@ -22,6 +22,11 @@ MODEL_LABELS = {
     "efficientnet_b0": "EfficientNet-B0",
     "mobilenet_v3_small": "MobileNetV3-Small",
 }
+BRIEF_CLASSIFICATION_COUNTS = {
+    "Train": {"Bird": 1414, "drone": 1248},
+    "Validation": {"Bird": 217, "drone": 225},
+    "Test": {"Bird": 121, "drone": 94},
+}
 DEFAULT_DETECTOR = Path("yolo_runs/bird_drone/weights/best.pt")
 
 
@@ -408,7 +413,17 @@ def scan_classification_dataset(project_root: str) -> dict:
                     )
                 except OSError:
                     class_dir = None
-            count = len(_image_files(class_dir)) if class_dir is not None else 0
+            try:
+                count = (
+                    sum(
+                        path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+                        for path in class_dir.rglob("*")
+                    )
+                    if class_dir is not None
+                    else 0
+                )
+            except OSError:
+                count = 0
             class_counts[class_name] = count
             complete = complete and count > 0
         result["splits"][split_name] = class_counts
@@ -726,12 +741,22 @@ def _render_image_desk(state: dict) -> None:
                         st.code(str(exc))
 
 
-def _render_dataset_charts(detection: dict) -> None:
+def _render_dataset_charts(detection: dict, classification: dict) -> None:
     st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
     st.markdown(
-        '<div class="panel-kicker">DATASET SIGNALS</div><div class="panel-title">See the shape of the data.</div><p class="panel-copy">These charts use the YOLO files currently in the workspace. Label counts represent boxes; split counts represent image files.</p>',
+        '<div class="panel-kicker">DATASET SIGNALS</div><div class="panel-title">See the shape of the data.</div><p class="panel-copy">Switch between the local YOLO detection export and the Bird/Drone classifier splits. Reference counts from the project brief stay clearly labeled.</p>',
         unsafe_allow_html=True,
     )
+    dataset_view = st.segmented_control(
+        "Dataset view",
+        options=["YOLO detection", "Bird/Drone classification"],
+        default="YOLO detection",
+        key="dataset_signal_view",
+    )
+    if dataset_view == "Bird/Drone classification":
+        _render_classification_dataset_charts(classification)
+        return
+
     chart_columns = st.columns([1.05, 1], gap="large")
     with chart_columns[0]:
         with st.container(border=True):
@@ -804,6 +829,116 @@ def _render_dataset_charts(detection: dict) -> None:
                 st.caption(f"{int(split_profile['Images'].sum()):,} image files across train, validation, and test.")
             else:
                 st.info("Split sizes appear after image folders are added.")
+
+
+def _render_classification_dataset_charts(classification: dict) -> None:
+    split_labels = ("Train", "Validation", "Test")
+    actual_splits = classification.get("splits", {})
+    has_local_images = any(
+        sum(int(value) for value in actual_splits.get(key, {}).values()) > 0
+        for key in ("train", "valid", "test")
+    )
+
+    if has_local_images:
+        profile_rows = [
+            {
+                "Split": label,
+                "Bird": int(actual_splits.get(key, {}).get("bird", 0)),
+                "drone": int(actual_splits.get(key, {}).get("drone", 0)),
+            }
+            for key, label in zip(("train", "valid", "test"), split_labels)
+        ]
+        source_note = (
+            "Counts are from the current classification folders."
+            if classification.get("ready")
+            else "Partial local scan: add both classes to train, validation, and test before training."
+        )
+        pie_source = "measured local training split"
+    else:
+        profile_rows = [
+            {"Split": label, **BRIEF_CLASSIFICATION_COUNTS[label]}
+            for label in split_labels
+        ]
+        source_note = "Reference counts from Project Title.docx; the local classifier folders are not available."
+        pie_source = "Project Title.docx reference only"
+
+    st.caption(source_note)
+    profile = pd.DataFrame(profile_rows)
+    chart_columns = st.columns([1.05, 1], gap="large")
+
+    with chart_columns[0]:
+        with st.container(border=True):
+            st.markdown(
+                '<div class="panel-kicker">TRAINING CLASS MIX</div><div class="panel-title">Bird and drone images</div>',
+                unsafe_allow_html=True,
+            )
+            train_row = profile.loc[profile["Split"] == "Train"].iloc[0]
+            distribution = pd.DataFrame(
+                [
+                    {"Class": "Bird", "Images": int(train_row["Bird"])},
+                    {"Class": "drone", "Images": int(train_row["drone"])},
+                ]
+            )
+            pie_chart = (
+                alt.Chart(distribution)
+                .mark_arc(outerRadius=96, stroke="#ffffff", strokeWidth=3)
+                .encode(
+                    theta=alt.Theta(field="Images", type="quantitative", stack=True),
+                    color=alt.Color(
+                        field="Class",
+                        type="nominal",
+                        scale=alt.Scale(domain=["Bird", "drone"], range=["#4e8c69", "#d3a04f"]),
+                        legend=alt.Legend(title=None, orient="bottom"),
+                    ),
+                    tooltip=[
+                        alt.Tooltip("Class:N", title="Class"),
+                        alt.Tooltip("Images:Q", title="Training images", format=","),
+                    ],
+                )
+                .properties(height=270)
+            )
+            st.altair_chart(
+                pie_chart,
+                width="stretch",
+                alt=f"Pie chart of Bird and drone training images from {pie_source}.",
+            )
+            total = int(distribution["Images"].sum())
+            st.caption(f"{total:,} training images · {pie_source}.")
+
+    with chart_columns[1]:
+        with st.container(border=True):
+            st.markdown(
+                '<div class="panel-kicker">CLASSIFIER SPLIT PROFILE</div><div class="panel-title">Images by class and split</div>',
+                unsafe_allow_html=True,
+            )
+            line_profile = profile.melt(
+                id_vars="Split", value_vars=["Bird", "drone"], var_name="Class", value_name="Images"
+            )
+            split_chart = (
+                alt.Chart(line_profile)
+                .mark_line(point=True, strokeWidth=3)
+                .encode(
+                    x=alt.X("Split:N", sort=list(split_labels), axis=alt.Axis(labelAngle=0), title="Split"),
+                    y=alt.Y("Images:Q", scale=alt.Scale(zero=True), title="Image files"),
+                    color=alt.Color(
+                        "Class:N",
+                        scale=alt.Scale(domain=["Bird", "drone"], range=["#4e8c69", "#d3a04f"]),
+                        legend=alt.Legend(title=None, orient="bottom"),
+                    ),
+                    tooltip=[
+                        alt.Tooltip("Split:N", title="Split"),
+                        alt.Tooltip("Class:N", title="Class"),
+                        alt.Tooltip("Images:Q", title="Images", format=","),
+                    ],
+                )
+                .properties(height=270)
+            )
+            st.altair_chart(
+                split_chart,
+                width="stretch",
+                alt=f"Line chart of Bird and drone image counts across classifier splits from {pie_source}.",
+            )
+            st.caption(f"{int(profile['Bird'].sum() + profile['drone'].sum()):,} images across three splits.")
 
 
 def _render_dataset_overview(state: dict) -> None:
@@ -886,7 +1021,7 @@ def _render_dataset_overview(state: dict) -> None:
             if not config_ready and not detection["config_exists"]:
                 st.caption("No data.yaml was found. The project includes a helper to build one from supported split layouts.")
 
-    _render_dataset_charts(detection)
+    _render_dataset_charts(detection, classification)
 
     st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
     left, right = st.columns(2, gap="large")

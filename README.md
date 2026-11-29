@@ -86,6 +86,8 @@ python -m streamlit run aerial_ai/streamlit_app.py
 
 Upload an image in the **Image desk** for a bird/drone prediction. If detector weights are available, the app can also render YOLO boxes. The **Project overview** displays the current dataset scan, a line chart of split sizes, a pie chart of Bird/Drone box annotations, model comparison charts, and training loss/F1 curves when those run histories exist. Use **Refresh project scan** after running training while the app is open.
 
+The overview also includes the four proposed field applications from the capstone brief. Its classifier workflow card offers the comparison notebook as a direct download; after running it from the project root, refresh the scan to show the generated metrics and charts.
+
 ## Manual classifier commands
 
 ```powershell

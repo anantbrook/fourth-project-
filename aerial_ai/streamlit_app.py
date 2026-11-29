@@ -147,10 +147,17 @@ div[data-testid="stTextInput"] input, div[data-testid="stSelectbox"] [data-basew
   .stat-card { min-height:68px; }
 }
 @media (max-width: 520px) {
-  .top-status { gap:.4rem; padding:.45rem .55rem; font-size:.64rem; }
+  .aero-topbar { gap:.55rem; }
+  .aero-brand { min-width:0; gap:.5rem; }
+  .aero-mark { width:2.2rem; height:2.2rem; border-radius:11px; }
+  .top-status { flex:none; gap:.3rem; padding:.34rem .4rem; font-size:.56rem; }
   .top-status-label { display:none; }
-  .aero-wordmark { font-size:.88rem; }
-  .aero-submark { font-size:.54rem; letter-spacing:.15em; }
+  .aero-wordmark { font-size:.78rem; letter-spacing:.09em; white-space:nowrap; }
+  .aero-submark { font-size:.45rem; letter-spacing:.08em; white-space:nowrap; }
+  .pill { padding:.22rem .38rem; font-size:.53rem; letter-spacing:.035em; }
+}
+@media (max-width: 360px) {
+  .aero-submark { display:none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
@@ -809,6 +816,25 @@ def _render_dataset_overview(state: dict) -> None:
         load_project_state.clear()
         st.rerun()
 
+    with st.expander("Project purpose and field applications", expanded=False):
+        st.markdown(
+            "The capstone classifies aerial images as Bird or Drone, with YOLOv8 as an optional box-detection track. These are proposed application areas from the project brief, not measured operational outcomes."
+        )
+        use_cases = (
+            ("01", "Wildlife protection", "Review bird activity near wind farms and airports."),
+            ("02", "Airspace security", "Identify drones in restricted airspace for timely review."),
+            ("03", "Bird-strike prevention", "Monitor bird activity around runway zones."),
+            ("04", "Environmental research", "Track bird populations from aerial footage."),
+        )
+        for start in (0, 2):
+            use_case_columns = st.columns(2, gap="medium")
+            for column, (number, title, description) in zip(use_case_columns, use_cases[start : start + 2]):
+                with column:
+                    st.markdown(
+                        f'<div class="workflow-step"><div class="workflow-number">FIELD APPLICATION {number}</div><div class="workflow-title">{html.escape(title)}</div><div class="workflow-copy">{html.escape(description)}</div></div>',
+                        unsafe_allow_html=True,
+                    )
+
     detection = state["detection"]
     classification = state["classification"]
     data_column, health_column = st.columns([1.35, 1], gap="large")
@@ -876,6 +902,18 @@ def _render_dataset_overview(state: dict) -> None:
                 st.caption("After adding those images, train a baseline model with:")
                 st.code("python -m aerial_ai.train --data-dir datasets/classification_dataset --model custom_cnn", language="powershell")
                 st.caption("Supported training choices: Custom CNN, ResNet-50, EfficientNet-B0 and MobileNetV3-Small.")
+
+            notebook_path = PROJECT_ROOT / "output" / "jupyter-notebook" / "bird_drone_model_comparison.ipynb"
+            if notebook_path.is_file():
+                st.download_button(
+                    "Download the four-model notebook",
+                    data=notebook_path.read_bytes(),
+                    file_name=notebook_path.name,
+                    mime="application/x-ipynb+json",
+                    width="stretch",
+                    help="The notebook trains the four classifiers and writes the measured reports shown in this overview.",
+                )
+                st.caption("Open it from the project root in JupyterLab or VS Code. After evaluation, use Refresh project scan to load the new metrics and charts.")
 
     with right:
         with st.container(border=True):
@@ -1048,8 +1086,7 @@ def _render_dataset_overview(state: dict) -> None:
         st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
         with st.container(border=True):
             st.markdown('<div class="panel-kicker">MODEL COMPARISON</div><div class="panel-title">Precision, Recall, and F1 will appear here</div>', unsafe_allow_html=True)
-            st.markdown('<p class="panel-copy">Run the model-comparison notebook after adding the classification folders. It trains the four project classifiers, evaluates held-out test metrics, and writes the reports used by this page.</p>', unsafe_allow_html=True)
-            st.code("output/jupyter-notebook/bird_drone_model_comparison.ipynb", language="text")
+            st.markdown('<p class="panel-copy">Add the classification folders, download the notebook from the workflow card above, then train and evaluate the four project classifiers. The measured reports will appear here after a project scan refresh.</p>', unsafe_allow_html=True)
 
 
 def main() -> None:

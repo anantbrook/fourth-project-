@@ -68,7 +68,7 @@ The notebook compares the four architectures supported by the project code:
 | EfficientNet-B0 | Efficient transfer-learning model |
 | MobileNetV3-Small | Lightweight transfer-learning model |
 
-Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a training-set class balance pie chart, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
+Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a class-balance pie chart, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. When classifier folders are absent, its EDA charts use the DOCX counts only as clearly labeled reference data; model scores are never fabricated. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
 
 Install notebook support in the active environment if needed:
 

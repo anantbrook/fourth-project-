@@ -1,0 +1,25 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.ipynb_checkpoints/
+.streamlit/secrets.toml
+
+# Local classification data, YOLO images/labels, and generated model files
+datasets/
+/Train/
+/valid/
+/test/
+artifacts/
+yolo_runs/
+*.pt
+*.pth
+
+# Local editor and OS files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+/.playwright-mcp/
+/output/playwright/
+/tmp/

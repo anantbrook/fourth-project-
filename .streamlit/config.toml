@@ -1,0 +1,17 @@
+[theme]
+base = "light"
+primaryColor = "#2e6c5a"
+backgroundColor = "#f4f7f3"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#16352f"
+linkColor = "#2e6c5a"
+borderColor = "#e1e9e3"
+font = "sans serif"
+baseRadius = "large"
+buttonRadius = "medium"
+showWidgetBorder = true
+chartCategoricalColors = ["#4e8c69", "#d3a04f", "#355f70", "#9b7653"]
+dataframeHeaderBackgroundColor = "#edf5e9"
+dataframeHeaderTextColor = "#1c4036"
+paddingTop = "1.2rem"
+paddingBottom = "4rem"

@@ -1,0 +1,104 @@
+# AeroScope: Bird and drone image intelligence
+
+AeroScope is a capstone project for classifying aerial images as **bird** or **drone**, comparing four image classifiers, and optionally detecting both classes with YOLOv8. The Streamlit app provides an image desk for inference and a project overview for dataset readiness and measured model metrics.
+
+![AeroScope project overview](assets/aeroscope-preview.png)
+
+## Project status
+
+The current workspace includes the YOLO detection export, with 3,476 images and 3,400 paired label files. Seventy-six training images have no matching label and should be reviewed before detector training. The separate class-folder dataset for image classification and trained checkpoints are not in this workspace, so there are no measured Precision, Recall, or F1 scores yet. The app and notebook report that state instead of showing placeholder scores.
+
+The supplied project brief and evaluation screenshots describe the project scope and presentation rubric. The runnable source code and actual files in this repository determine the current data counts and results.
+
+## Quick start on Windows
+
+Use Python 3.11 or newer. Create an environment and install the project requirements:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+For GPU training, install the PyTorch build that matches the computer's CUDA setup using the [official PyTorch install selector](https://pytorch.org/get-started/locally/). The first transfer-learning run can download ImageNet weights.
+
+### Run the classifier workflow and open Streamlit
+
+Place the classification dataset under `datasets/classification_dataset/` using this layout:
+
+```text
+datasets/classification_dataset/
+├── train/
+│   ├── bird/
+│   └── drone/
+├── valid/
+│   ├── bird/
+│   └── drone/
+└── test/
+    ├── bird/
+    └── drone/
+```
+
+Then run this one-click workflow from the project folder:
+
+```powershell
+.\run_all.bat
+```
+
+When the classification folders are present, it trains and evaluates all four classifiers, writes the comparison report, and opens Streamlit. If the dataset is not present, it clearly skips training and still opens the app so the setup status is visible. Keep the command window open while using the app.
+
+The optional YOLOv8 detector is separate from image classification. Review the 76 unpaired training images, install `requirements-yolo.txt`, then run:
+
+```powershell
+python -m pip install -r requirements-yolo.txt
+.\run_all.bat --with-yolo
+```
+
+That option prepares `data.yaml`, trains the detector, then proceeds to the comparison report and Streamlit. YOLO training may take a while and may download pretrained weights. The default batch run does not start detector training.
+
+## Models and evaluation
+
+The notebook compares the four architectures supported by the project code:
+
+| Model | Purpose |
+|---|---|
+| Custom CNN | Train-from-scratch baseline |
+| ResNet-50 | Residual transfer-learning model |
+| EfficientNet-B0 | Efficient transfer-learning model |
+| MobileNetV3-Small | Lightweight transfer-learning model |
+
+Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, training-only augmentation, class imbalance handling, model rationale, evaluation, visual comparisons, and capstone explanation notes. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
+
+The evaluation reports **per-class and macro Precision, Recall, and F1-score**, accuracy, support, confusion matrices, training curves, and runtime. Macro scores weight bird and drone equally. Each model checkpoint is selected using validation macro F1; the held-out test split is reserved for final reporting. YOLO box-level detection metrics are a separate task and are not mixed with classifier scores.
+
+After training, open the app directly with:
+
+```powershell
+python -m streamlit run aerial_ai/streamlit_app.py
+```
+
+Upload an image in the **Image desk** for a bird/drone prediction. If detector weights are available, the app can also render YOLO boxes. The **Project overview** displays the current dataset scan, evaluation status, and available model comparisons. Use **Refresh project scan** after running training while the app is open.
+
+## Manual classifier commands
+
+```powershell
+python -m aerial_ai.train --data-dir datasets/classification_dataset --model custom_cnn
+python -m aerial_ai.evaluate --checkpoint artifacts/custom_cnn/best.pt --data-dir datasets/classification_dataset
+python compare_models.py
+```
+
+Available models are `custom_cnn`, `resnet50`, `efficientnet_b0`, and `mobilenet_v3_small`. The trainer supports `--epochs`, `--batch-size`, `--learning-rate`, `--patience`, `--image-size`, `--seed`, and `--device auto|cpu|cuda`. Data augmentation is applied only to training images; class weights are computed from the training split.
+
+## Dataset and YOLO notes
+
+The root `data.yaml` uses paths relative to the repository, with class ID order `0 = Bird`, `1 = drone`. To rebuild it after changing the detection folder layout, run:
+
+```powershell
+python prepare_yolo.py --data-dir . --class-names Bird drone
+python train_yolo.py --data data.yaml --epochs 50
+```
+
+The local detection folder scan differs from historical counts in the project brief; `reports/PROJECT_STATUS.md` records the measured local inventory. The dataset attribution and license information are included in `README.dataset.txt` and `README.roboflow.txt` (CC BY 4.0). Follow the dataset provider's attribution terms when redistributing data.
+
+Raw dataset folders, generated model weights, temporary files, and browser review screenshots are excluded from Git. The notebook, source code, app theme, documentation, and status reports are included.

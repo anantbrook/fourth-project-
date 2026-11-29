@@ -68,7 +68,13 @@ The notebook compares the four architectures supported by the project code:
 | EfficientNet-B0 | Efficient transfer-learning model |
 | MobileNetV3-Small | Lightweight transfer-learning model |
 
-Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, training-only augmentation, class imbalance handling, model rationale, evaluation, visual comparisons, and capstone explanation notes. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
+Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a training-set class balance pie chart, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
+
+Install notebook support in the active environment if needed:
+
+```powershell
+python -m pip install jupyterlab ipykernel
+```
 
 The evaluation reports **per-class and macro Precision, Recall, and F1-score**, accuracy, support, confusion matrices, training curves, and runtime. Macro scores weight bird and drone equally. Each model checkpoint is selected using validation macro F1; the held-out test split is reserved for final reporting. YOLO box-level detection metrics are a separate task and are not mixed with classifier scores.
 
@@ -78,7 +84,7 @@ After training, open the app directly with:
 python -m streamlit run aerial_ai/streamlit_app.py
 ```
 
-Upload an image in the **Image desk** for a bird/drone prediction. If detector weights are available, the app can also render YOLO boxes. The **Project overview** displays the current dataset scan, evaluation status, and available model comparisons. Use **Refresh project scan** after running training while the app is open.
+Upload an image in the **Image desk** for a bird/drone prediction. If detector weights are available, the app can also render YOLO boxes. The **Project overview** displays the current dataset scan, a line chart of split sizes, a pie chart of Bird/Drone box annotations, model comparison charts, and training loss/F1 curves when those run histories exist. Use **Refresh project scan** after running training while the app is open.
 
 ## Manual classifier commands
 

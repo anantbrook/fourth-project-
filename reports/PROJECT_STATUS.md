@@ -7,7 +7,8 @@
 - Training with class weights, early stopping, best-checkpoint saving, and training curves
 - Held-out evaluation with per-class precision/recall/F1, confusion matrix, and report files
 - Single-image and folder prediction command
-- Streamlit classification UI with optional YOLO box rendering
+- Streamlit image desk with optional YOLO box rendering
+- Project overview with dataset split line chart, annotation pie chart, classifier metric charts, and training history curves
 - YOLO dataset YAML builder and optional training command
 - Model comparison report generator
 

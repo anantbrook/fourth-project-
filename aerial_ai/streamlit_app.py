@@ -1,13 +1,16 @@
 """A polished Streamlit workspace for aerial bird/drone analysis."""
 from __future__ import annotations
 
-import html
+import csv
 import hashlib
+import html
 import io
 import json
 import math
 from pathlib import Path
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 from PIL import Image
 
@@ -413,6 +416,7 @@ def load_project_state(project_root: str) -> dict:
     artifacts = root / "artifacts"
     checkpoints = sorted(artifacts.glob("*/best.pt")) if artifacts.is_dir() else []
     evaluations: list[dict] = []
+    training_histories: dict[str, list[dict[str, int | float]]] = {}
     if artifacts.is_dir():
         for path in sorted(artifacts.glob("*/evaluation.json")):
             try:
@@ -430,10 +434,28 @@ def load_project_state(project_root: str) -> dict:
                 evaluations.append(entry)
             except (OSError, json.JSONDecodeError):
                 continue
+        for path in sorted(artifacts.glob("*/history.csv")):
+            try:
+                with path.open("r", newline="", encoding="utf-8-sig") as stream:
+                    records = []
+                    for row in csv.DictReader(stream):
+                        record = {}
+                        for key, value in row.items():
+                            if not key or value in (None, ""):
+                                continue
+                            number = float(value)
+                            record[key] = int(number) if key == "epoch" else number
+                        if "epoch" in record:
+                            records.append(record)
+                if records:
+                    training_histories[path.parent.name] = records
+            except (OSError, csv.Error, ValueError):
+                continue
     detector_path = root / DEFAULT_DETECTOR
     return {
         "checkpoints": checkpoints,
         "evaluations": evaluations,
+        "training_histories": training_histories,
         "classification": scan_classification_dataset(project_root),
         "detection": scan_detection_dataset(project_root),
         "detector_path": detector_path,
@@ -697,6 +719,86 @@ def _render_image_desk(state: dict) -> None:
                         st.code(str(exc))
 
 
+def _render_dataset_charts(detection: dict) -> None:
+    st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
+    st.markdown(
+        '<div class="panel-kicker">DATASET SIGNALS</div><div class="panel-title">See the shape of the data.</div><p class="panel-copy">These charts use the YOLO files currently in the workspace. Label counts represent boxes; split counts represent image files.</p>',
+        unsafe_allow_html=True,
+    )
+    chart_columns = st.columns([1.05, 1], gap="large")
+    with chart_columns[0]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">ANNOTATION MIX</div><div class="panel-title">Bird and drone boxes</div>', unsafe_allow_html=True)
+            class_counts = detection.get("total_objects", {})
+            distribution = pd.DataFrame(
+                [
+                    {"Class": name, "Annotations": int(class_counts.get(name, 0))}
+                    for name in ("Bird", "drone")
+                    if int(class_counts.get(name, 0)) > 0
+                ]
+            )
+            if not distribution.empty:
+                pie_chart = (
+                    alt.Chart(distribution)
+                    .mark_arc(outerRadius=96, stroke="#ffffff", strokeWidth=3)
+                    .encode(
+                        theta=alt.Theta(field="Annotations", type="quantitative", stack=True),
+                        color=alt.Color(
+                            field="Class",
+                            type="nominal",
+                            scale=alt.Scale(domain=["Bird", "drone"], range=["#4e8c69", "#d3a04f"]),
+                            legend=alt.Legend(title=None, orient="bottom"),
+                        ),
+                        tooltip=[
+                            alt.Tooltip(field="Class", type="nominal", title="Class"),
+                            alt.Tooltip(field="Annotations", type="quantitative", title="Bounding boxes", format=","),
+                        ],
+                    )
+                    .properties(height=270)
+                )
+                st.altair_chart(
+                    pie_chart,
+                    width="stretch",
+                    alt="Pie chart showing Bird and drone bounding box annotation counts in the local YOLO dataset.",
+                )
+                total_annotations = int(distribution["Annotations"].sum())
+                st.caption(f"{total_annotations:,} labeled objects across the local detection splits.")
+            else:
+                st.info("Class distribution appears after YOLO label files are available.")
+
+    with chart_columns[1]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">SPLIT PROFILE</div><div class="panel-title">Images in each split</div>', unsafe_allow_html=True)
+            split_profile = pd.DataFrame(
+                [
+                    {"Split": name, "Images": int(detection["splits"][name]["images"])}
+                    for name in ("Train", "Validation", "Test")
+                ]
+            )
+            if int(split_profile["Images"].sum()) > 0:
+                split_chart = (
+                    alt.Chart(split_profile)
+                    .mark_line(color="#4e8c69", point=True, strokeWidth=3)
+                    .encode(
+                        x=alt.X("Split:N", sort=["Train", "Validation", "Test"], axis=alt.Axis(labelAngle=0), title="Split"),
+                        y=alt.Y("Images:Q", scale=alt.Scale(zero=True), title="Image files"),
+                        tooltip=[
+                            alt.Tooltip("Split:N", title="Split"),
+                            alt.Tooltip("Images:Q", title="Image files", format=","),
+                        ],
+                    )
+                    .properties(height=270)
+                )
+                st.altair_chart(
+                    split_chart,
+                    width="stretch",
+                    alt="Line chart of image file counts across the train, validation, and test splits.",
+                )
+                st.caption(f"{int(split_profile['Images'].sum()):,} image files across train, validation, and test.")
+            else:
+                st.info("Split sizes appear after image folders are added.")
+
+
 def _render_dataset_overview(state: dict) -> None:
     st.markdown(
         '<div style="padding:.35rem 0 1rem"><div class="panel-kicker">PROJECT OVERVIEW</div><div class="panel-title">A clear view of what is ready.</div><p class="panel-copy">This page reflects the files currently in this project folder, including model checkpoints, evaluation reports and dataset splits.</p></div>',
@@ -758,6 +860,8 @@ def _render_dataset_overview(state: dict) -> None:
             if not config_ready and not detection["config_exists"]:
                 st.caption("No data.yaml was found. The project includes a helper to build one from supported split layouts.")
 
+    _render_dataset_charts(detection)
+
     st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
     left, right = st.columns(2, gap="large")
     with left:
@@ -785,8 +889,6 @@ def _render_dataset_overview(state: dict) -> None:
         with st.container(border=True):
             st.markdown('<div class="panel-kicker">MEASURED RESULTS</div><div class="panel-title">Compare classifier metrics</div>', unsafe_allow_html=True)
             st.caption("Macro averages weight bird and drone equally. Use validation macro F1 for model selection and the test scores as held-out evidence.")
-
-            import pandas as pd
 
             comparison_rows = []
             runtime_rows = []
@@ -852,11 +954,61 @@ def _render_dataset_overview(state: dict) -> None:
             )
             metric_columns = ["Macro precision", "Macro recall", "Macro F1"]
             chart_data = comparison.set_index("Model")[metric_columns]
-            st.bar_chart(
-                chart_data,
-                height=320,
-                alt="Macro Precision, Recall, and F1 for each model on held-out test images.",
-            )
+            chart_columns = st.columns(2, gap="large")
+            with chart_columns[0]:
+                st.markdown('<div class="panel-kicker">HELD-OUT TEST SCORES</div><div class="panel-title">Metric comparison</div>', unsafe_allow_html=True)
+                st.bar_chart(
+                    chart_data,
+                    height=300,
+                    alt="Macro Precision, Recall, and F1 for each model on held-out test images.",
+                )
+            with chart_columns[1]:
+                st.markdown('<div class="panel-kicker">MODEL PROFILE</div><div class="panel-title">Scores by validation rank</div>', unsafe_allow_html=True)
+                st.caption("Models are ordered by validation macro F1. The connected points compare models; they do not represent training epochs.")
+                st.line_chart(
+                    chart_data,
+                    height=300,
+                    alt="Line chart comparing held-out macro Precision, Recall, and F1 across models ranked by validation macro F1.",
+                )
+
+            histories = state.get("training_histories", {})
+            if histories:
+                history_names = [name for name in MODEL_LABELS if name in histories]
+                history_names.extend(name for name in histories if name not in history_names)
+                with st.container(border=True):
+                    st.markdown('<div class="panel-kicker">TRAINING JOURNEY</div><div class="panel-title">Follow learning across epochs</div>', unsafe_allow_html=True)
+                    selected_history = st.segmented_control(
+                        "Training run",
+                        options=history_names,
+                        format_func=lambda name: MODEL_LABELS.get(name, name),
+                        key="training_history_model",
+                    )
+                    if selected_history is None and history_names:
+                        selected_history = history_names[0]
+                    history_frame = pd.DataFrame(histories[selected_history]).sort_values("epoch")
+                    loss_columns = [name for name in ("train_loss", "valid_loss") if name in history_frame]
+                    f1_columns = [name for name in ("valid_macro_f1",) if name in history_frame]
+                    curve_columns = st.columns(2, gap="large")
+                    with curve_columns[0]:
+                        st.caption("Training and validation loss")
+                        if loss_columns:
+                            st.line_chart(
+                                history_frame.set_index("epoch")[loss_columns].rename(
+                                    columns={"train_loss": "Training loss", "valid_loss": "Validation loss"}
+                                ),
+                                height=250,
+                                alt="Training and validation loss across epochs for the selected classifier.",
+                            )
+                    with curve_columns[1]:
+                        st.caption("Validation macro F1")
+                        if f1_columns:
+                            st.line_chart(
+                                history_frame.set_index("epoch")[f1_columns].rename(
+                                    columns={"valid_macro_f1": "Validation macro F1"}
+                                ),
+                                height=250,
+                                alt="Validation macro F1 across training epochs for the selected classifier.",
+                            )
             with st.expander("Runtime and generalization details", expanded=False):
                 st.caption("Runtime measurements depend on device, batch size, and the current machine. The F1 gap is the absolute difference between validation and held-out test macro F1.")
                 st.dataframe(

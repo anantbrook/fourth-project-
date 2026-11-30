@@ -1,0 +1,8 @@
+# Lightweight dependencies for the classifier-comparison notebook.
+# Google Colab already includes PyTorch; the notebook installs only missing modules.
+numpy
+pandas
+matplotlib
+Pillow
+torch
+torchvision

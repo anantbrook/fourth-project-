@@ -35,6 +35,7 @@ def main():
         shuffle=False,
         num_workers=max(args.num_workers, 0),
         pin_memory=device.type == "cuda",
+        persistent_workers=max(args.num_workers, 0) > 0,
     )
     criterion = nn.CrossEntropyLoss()
     y_true, y_pred = [], []

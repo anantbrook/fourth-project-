@@ -87,7 +87,7 @@ def main():
     parser.add_argument("--patience", type=int, default=5)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--device", default="auto", help="auto, cpu, or cuda")
+    parser.add_argument("--device", default="auto", help="auto, cpu, cuda, or mps when supported")
     parser.add_argument(
         "--pretrained",
         action=argparse.BooleanOptionalAction,
@@ -107,6 +107,7 @@ def main():
         "batch_size": args.batch_size,
         "num_workers": workers,
         "pin_memory": device.type == "cuda",
+        "persistent_workers": workers > 0,
     }
     train_loader = DataLoader(train_data, shuffle=True, **loader_options)
     valid_loader = DataLoader(valid_data, shuffle=False, **loader_options)

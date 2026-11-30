@@ -78,6 +78,29 @@ The notebook compares the four architectures supported by the project code:
 
 Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a class-balance pie chart, real YOLO annotation-size, shape, and position summaries, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. It also writes [`reports/dataset_profile.json`](reports/dataset_profile.json), an aggregate-only dashboard profile with no images, filenames, or raw labels; this keeps the hosted website’s charts useful without publishing the data. When classifier folders are absent, its classifier EDA charts use the DOCX counts only as clearly labeled reference data; model scores are never fabricated. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
 
+### Run the notebook on another computer or in Google Colab
+
+[Open the notebook in Google Colab](https://colab.research.google.com/github/anantbrook/fourth-project-/blob/main/output/jupyter-notebook/bird_drone_model_comparison.ipynb). Its setup cell searches the current folder and parent folders for this repository; if it is not there, it clones the public project source automatically. It installs only missing notebook dependencies and selects CUDA, Apple MPS, or CPU automatically.
+
+The classification images are not stored in GitHub. Keep the folder layout below on your computer or Google Drive:
+
+```text
+classification_dataset/
+├── train/{bird,drone}/
+├── valid/{bird,drone}/
+└── test/{bird,drone}/
+```
+
+In the notebook configuration cell, set `DATA_DIR_OVERRIDE` to the dataset folder. In Colab, set `MOUNT_GOOGLE_DRIVE = True`, mount Drive when prompted, then set the override to a path such as `Path("/content/drive/MyDrive/AeroScope/classification_dataset")`. To keep checkpoints and reports after a Colab session ends, set `RESULTS_EXPORT_DIR` to a folder on Drive. On a local computer, point those settings to folders available on that computer.
+
+Run the notebook from the first cell down. Training is opt-in: set `RUN_TRAINING = True` only after the preflight reports all three class-folder splits are ready. In Colab, choose a GPU runtime for faster training; `DEVICE = "auto"` uses an available accelerator and falls back to CPU. Install the notebook-only dependencies locally with:
+
+```bash
+python -m pip install -r requirements-notebook.txt
+```
+
+This smaller dependency list avoids installing the Streamlit and YOLO deployment packages when you only want to run the classifier notebook.
+
 Install notebook support in the active environment if needed:
 
 ```powershell
@@ -108,7 +131,7 @@ python -m aerial_ai.evaluate --checkpoint artifacts/custom_cnn/best.pt --data-di
 python compare_models.py
 ```
 
-Available models are `custom_cnn`, `resnet50`, `efficientnet_b0`, and `mobilenet_v3_small`. The trainer supports `--epochs`, `--batch-size`, `--learning-rate`, `--patience`, `--image-size`, `--seed`, and `--device auto|cpu|cuda`. Data augmentation is applied only to training images; class weights are computed from the training split.
+Available models are `custom_cnn`, `resnet50`, `efficientnet_b0`, and `mobilenet_v3_small`. The trainer supports `--epochs`, `--batch-size`, `--learning-rate`, `--patience`, `--image-size`, `--seed`, `--num-workers`, and `--device auto|cpu|cuda|mps` (MPS is available on supported Apple systems). Data augmentation is applied only to training images; class weights are computed from the training split.
 
 ## Dataset and YOLO notes
 

@@ -46,7 +46,7 @@ Then run this one-click workflow from the project folder:
 .\run_all.bat
 ```
 
-When the classification folders are present, it trains and evaluates all four classifiers, writes the comparison report, and opens Streamlit. If the dataset is not present, it clearly skips training and still opens the app so the setup status is visible. Keep the command window open while using the app.
+When the classification folders are present, it trains and evaluates all four classifiers, writes the comparison report, refreshes the shareable detection dashboard profile, and opens Streamlit. If the dataset is not present, it clearly skips training and still opens the app so the setup status is visible. Keep the command window open while using the app.
 
 For a menu that can also open the project report, video, and speaking script, start:
 
@@ -76,7 +76,7 @@ The notebook compares the four architectures supported by the project code:
 | EfficientNet-B0 | Efficient transfer-learning model |
 | MobileNetV3-Small | Lightweight transfer-learning model |
 
-Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a class-balance pie chart, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. When classifier folders are absent, its EDA charts use the DOCX counts only as clearly labeled reference data; model scores are never fabricated. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
+Open [`output/jupyter-notebook/bird_drone_model_comparison.ipynb`](output/jupyter-notebook/bird_drone_model_comparison.ipynb) in JupyterLab or VS Code. The notebook includes data preflight and EDA, a class-balance pie chart, real YOLO annotation-size, shape, and position summaries, training-only augmentation, class imbalance handling, model rationale, evaluation, bar and line comparisons, saved learning curves, and capstone explanation notes. It also writes [`reports/dataset_profile.json`](reports/dataset_profile.json), an aggregate-only dashboard profile with no images, filenames, or raw labels; this keeps the hosted website’s charts useful without publishing the data. When classifier folders are absent, its classifier EDA charts use the DOCX counts only as clearly labeled reference data; model scores are never fabricated. Training is opt-in in the notebook configuration cell; the batch file runs the same four model workflows when the dataset is ready.
 
 Install notebook support in the active environment if needed:
 
@@ -92,7 +92,7 @@ After training, open the app directly with:
 python -m streamlit run aerial_ai/streamlit_app.py
 ```
 
-Upload an image in the **Image desk** for a bird/drone prediction. If detector weights are available, the app can also render YOLO boxes. In **Project overview → Dataset Signals**, switch between YOLO detection charts (annotation pie and split-size line) and classifier charts (Bird/Drone training pie and split-profile line). When classifier folders are missing, the latter use the clearly labeled Project Title.docx reference counts. Model comparison charts and training loss/F1 curves appear when real run reports and histories exist. Use **Refresh project scan** after running training while the app is open.
+The app opens on **Project overview**, with a chart-first dashboard. Its YOLO section shows annotation mix, label coverage, boxes by split, bounding-box area, bounding-box shape, and object-position heatmap from the current dataset scan or the committed aggregate profile. Switch to **Bird/Drone classification** for the classifier split charts; when class folders are missing, these use the clearly labeled Project Title.docx reference counts. Model comparison charts and training loss/F1 curves appear only when real run reports and histories exist. Use **Refresh project scan** after running training while the app is open. In **Image desk**, upload an image for a bird/drone prediction; if detector weights are available, the app can also render YOLO boxes.
 
 The overview also includes the four proposed field applications from the capstone brief. Its classifier workflow card offers the comparison notebook as a direct download; after running it from the project root, refresh the scan to show the generated metrics and charts.
 

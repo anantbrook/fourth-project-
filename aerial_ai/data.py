@@ -44,6 +44,12 @@ def build_transform(image_size: int, training: bool = False):
             [
                 transforms.RandomHorizontalFlip(p=0.5),
                 transforms.RandomRotation(degrees=12),
+                transforms.RandomResizedCrop(
+                    image_size,
+                    scale=(0.94, 1.0),
+                    ratio=(0.98, 1.02),
+                    antialias=True,
+                ),
                 transforms.ColorJitter(brightness=0.12, contrast=0.12, saturation=0.10),
             ]
         )

@@ -6,13 +6,17 @@ import hashlib
 import html
 import io
 import json
-import math
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 from PIL import Image
+
+from aerial_ai.dataset_profile import (
+    is_valid_detection_profile,
+    scan_detection_dataset as scan_local_detection_dataset,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
@@ -64,12 +68,12 @@ a { color: var(--green); }
 .top-status { display:flex; align-items:center; gap:.52rem; border:1px solid #dce7dd; border-radius:999px; background:rgba(255,255,255,.72); padding:.55rem .85rem; color:#587168; font-size:.72rem; font-weight:700; letter-spacing:.06em; }
 .top-status-label { white-space:nowrap; }
 .status-dot { width:.46rem; height:.46rem; border-radius:50%; background:#d19a49; box-shadow:0 0 0 4px rgba(209,154,73,.12); }
-.hero { position:relative; overflow:hidden; display:grid; grid-template-columns:1.08fr .92fr; gap:1rem; min-height:310px; border:1px solid #dce8dd; border-radius:28px; padding:2.4rem 2.7rem; background:linear-gradient(116deg,#fff 0%,#f8fbf6 52%,#e9f2e8 100%); box-shadow:0 18px 45px rgba(27,61,51,.055); }
+.hero { position:relative; overflow:hidden; display:grid; grid-template-columns:1.08fr .92fr; gap:1rem; min-height:270px; border:1px solid #dce8dd; border-radius:28px; padding:1.9rem 2.35rem; background:linear-gradient(116deg,#fff 0%,#f8fbf6 52%,#e9f2e8 100%); box-shadow:0 18px 45px rgba(27,61,51,.055); }
 .hero:after { content:''; position:absolute; width:26rem; height:26rem; right:-8rem; top:-16rem; border-radius:50%; background:rgba(212,241,124,.23); filter:blur(2px); pointer-events:none; }
 .hero-copy { position:relative; z-index:1; align-self:center; max-width:610px; }
 .eyebrow { display:flex; align-items:center; gap:.55rem; margin-bottom:1rem; color:#4c7567; font-size:.68rem; font-weight:800; letter-spacing:.17em; text-transform:uppercase; }
 .eyebrow-mark { display:inline-block; width:1.65rem; height:1px; background:#8db19d; }
-.hero h1 { max-width:620px; margin:0; color:#183b32; font:800 clamp(2.5rem,4.4vw,4.15rem)/1.02 'Aptos Display','Segoe UI Variable Display','Segoe UI',sans-serif; letter-spacing:-.065em; }
+.hero h1 { max-width:620px; margin:0; color:#183b32; font:800 clamp(2.25rem,3.8vw,3.55rem)/1.02 'Aptos Display','Segoe UI Variable Display','Segoe UI',sans-serif; letter-spacing:-.065em; }
 .hero h1 span { color:#5b8c69; }
 .hero-copy p { max-width:500px; margin:1rem 0 1.3rem; color:#667a73; font-size:1rem; line-height:1.7; }
 .hero-tags { display:flex; flex-wrap:wrap; gap:.5rem; }
@@ -241,143 +245,29 @@ def _detector_result(weights_path: Path, image: Image.Image, image_digest: str) 
     return summary
 
 
-def _first_existing(candidates: tuple[Path, ...]) -> Path | None:
-    return next((candidate for candidate in candidates if candidate.is_dir()), None)
-
-
-def _image_files(directory: Path) -> list[Path]:
-    if not directory.is_dir():
-        return []
-    try:
-        return [
-            path for path in directory.iterdir()
-            if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
-        ]
-    except OSError:
-        return []
-
-
 @st.cache_data(ttl=90, show_spinner=False)
 def scan_detection_dataset(project_root: str) -> dict:
-    """Count split files and basic YOLO label health without opening image files."""
+    """Use the local export when available, otherwise use the committed aggregate profile."""
     root = Path(project_root)
-    split_candidates = {
-        "Train": (
-            root / "Train" / "Images",
-            root / "train" / "images",
-            root / "images" / "train",
-        ),
-        "Validation": (
-            root / "valid" / "images",
-            root / "Valid" / "Images",
-            root / "val" / "images",
-            root / "images" / "valid",
-        ),
-        "Test": (
-            root / "test" / "images",
-            root / "Test" / "Images",
-            root / "images" / "test",
-        ),
-    }
-    splits: dict[str, dict] = {}
-    for split_name, candidates in split_candidates.items():
-        image_dir = _first_existing(candidates)
-        if image_dir is None:
-            splits[split_name] = {
-                "images": 0, "labels": 0, "paired": 0, "unpaired": 0,
-                "orphan_labels": 0, "objects": {"Bird": 0, "drone": 0}, "invalid_rows": 0,
-                "image_dir": None, "label_dir": None,
-            }
-            continue
+    live_profile = scan_local_detection_dataset(root)
+    if live_profile["total_images"]:
+        live_profile["display_source"] = "Live scan from this project folder"
+        return live_profile
 
-        label_dir = image_dir.parent / "labels"
-        images = _image_files(image_dir)
-        label_files = (
-            [path for path in label_dir.iterdir() if path.is_file() and path.suffix.lower() == ".txt"]
-            if label_dir.is_dir() else []
-        )
-        label_stems = {path.stem.casefold() for path in label_files}
-        image_stems = {path.stem.casefold() for path in images}
-        paired = sum(path.stem.casefold() in label_stems for path in images)
-        orphan_labels = sum(path.stem.casefold() not in image_stems for path in label_files)
-        objects = {"Bird": 0, "drone": 0}
-        invalid_rows = 0
-        for label_path in label_files:
-            try:
-                rows = label_path.read_text(encoding="utf-8").splitlines()
-            except (OSError, UnicodeError):
-                invalid_rows += 1
-                continue
-            for row in rows:
-                parts = row.split()
-                if not parts:
-                    continue
-                try:
-                    class_id = int(parts[0])
-                    coordinates = [float(value) for value in parts[1:]]
-                    valid = (
-                        class_id in (0, 1)
-                        and len(coordinates) == 4
-                        and all(math.isfinite(value) and 0 <= value <= 1 for value in coordinates)
-                        and coordinates[2] > 0
-                        and coordinates[3] > 0
-                    )
-                except ValueError:
-                    valid = False
-                    class_id = -1
-                if not valid:
-                    invalid_rows += 1
-                elif class_id == 0:
-                    objects["Bird"] += 1
-                else:
-                    objects["drone"] += 1
-
-        splits[split_name] = {
-            "images": len(images),
-            "labels": len(label_files),
-            "paired": paired,
-            "unpaired": max(0, len(images) - paired),
-            "orphan_labels": orphan_labels,
-            "objects": objects,
-            "invalid_rows": invalid_rows,
-            "image_dir": str(image_dir),
-            "label_dir": str(label_dir) if label_dir.is_dir() else None,
-        }
-
-    config_path = root / "data.yaml"
-    config_paths_valid = False
-    if config_path.is_file():
-        raw_paths: dict[str, str] = {}
+    profile_path = root / "reports" / "dataset_profile.json"
+    if profile_path.is_file():
         try:
-            for line in config_path.read_text(encoding="utf-8").splitlines():
-                key, separator, value = line.partition(":")
-                if separator and key.strip() in {"train", "val", "test"}:
-                    raw_paths[key.strip()] = value.strip().strip("\"'")
-            dataset_root = Path(raw_paths.get("path", str(config_path.parent))).expanduser()
-            if not dataset_root.is_absolute():
-                dataset_root = config_path.parent / dataset_root
-            config_paths_valid = {"train", "val"}.issubset(raw_paths) and all(
-                (dataset_root / value).resolve().is_dir()
-                for key, value in raw_paths.items()
-                if key in {"train", "val", "test"}
-            )
-        except (OSError, ValueError):
-            config_paths_valid = False
+            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            if is_valid_detection_profile(profile):
+                profile["display_source"] = "Committed aggregate profile; raw dataset is not hosted"
+                profile["config_exists"] = False
+                profile["config_paths_valid"] = None
+                return profile
+        except (OSError, json.JSONDecodeError):
+            pass
 
-    return {
-        "splits": splits,
-        "config_exists": config_path.is_file(),
-        "config_paths_valid": config_paths_valid,
-        "total_images": sum(row["images"] for row in splits.values()),
-        "total_labels": sum(row["labels"] for row in splits.values()),
-        "total_unpaired": sum(row["unpaired"] for row in splits.values()),
-        "total_orphan_labels": sum(row["orphan_labels"] for row in splits.values()),
-        "total_objects": {
-            name: sum(row["objects"][name] for row in splits.values())
-            for name in ("Bird", "drone")
-        },
-        "invalid_rows": sum(row["invalid_rows"] for row in splits.values()),
-    }
+    live_profile["display_source"] = "No local YOLO dataset or committed aggregate profile found"
+    return live_profile
 
 
 def _resolve_split(root: Path, names: tuple[str, ...]) -> Path | None:
@@ -744,9 +634,10 @@ def _render_image_desk(state: dict) -> None:
 def _render_dataset_charts(detection: dict, classification: dict) -> None:
     st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
     st.markdown(
-        '<div class="panel-kicker">DATASET SIGNALS</div><div class="panel-title">See the shape of the data.</div><p class="panel-copy">Switch between the local YOLO detection export and the Bird/Drone classifier splits. Reference counts from the project brief stay clearly labeled.</p>',
+        '<div class="panel-kicker">DATASET SIGNALS</div><div class="panel-title">A dashboard of the available evidence.</div><p class="panel-copy">The detection charts use the local scan when this folder contains the export, otherwise the committed aggregate profile. Classifier reference counts remain visibly labeled.</p>',
         unsafe_allow_html=True,
     )
+    st.caption(detection.get("display_source", "Dataset source unavailable."))
     dataset_view = st.segmented_control(
         "Dataset view",
         options=["YOLO detection", "Bird/Drone classification"],
@@ -757,22 +648,32 @@ def _render_dataset_charts(detection: dict, classification: dict) -> None:
         _render_classification_dataset_charts(classification)
         return
 
-    chart_columns = st.columns([1.05, 1], gap="large")
-    with chart_columns[0]:
+    class_counts = detection.get("total_objects", {})
+    distribution = pd.DataFrame(
+        [
+            {"Class": name, "Annotations": int(class_counts.get(name, 0))}
+            for name in ("Bird", "drone")
+            if int(class_counts.get(name, 0)) > 0
+        ]
+    )
+    split_profile = pd.DataFrame(
+        [
+            {
+                "Split": name,
+                "Paired labels": int(detection["splits"][name]["paired"]),
+                "Images without label": int(detection["splits"][name]["unpaired"]),
+            }
+            for name in ("Train", "Validation", "Test")
+        ]
+    )
+    overview_columns = st.columns(2, gap="large")
+    with overview_columns[0]:
         with st.container(border=True):
             st.markdown('<div class="panel-kicker">ANNOTATION MIX</div><div class="panel-title">Bird and drone boxes</div>', unsafe_allow_html=True)
-            class_counts = detection.get("total_objects", {})
-            distribution = pd.DataFrame(
-                [
-                    {"Class": name, "Annotations": int(class_counts.get(name, 0))}
-                    for name in ("Bird", "drone")
-                    if int(class_counts.get(name, 0)) > 0
-                ]
-            )
             if not distribution.empty:
                 pie_chart = (
                     alt.Chart(distribution)
-                    .mark_arc(outerRadius=96, stroke="#ffffff", strokeWidth=3)
+                    .mark_arc(innerRadius=64, outerRadius=108, stroke="#ffffff", strokeWidth=3)
                     .encode(
                         theta=alt.Theta(field="Annotations", type="quantitative", stack=True),
                         color=alt.Color(
@@ -798,37 +699,123 @@ def _render_dataset_charts(detection: dict, classification: dict) -> None:
             else:
                 st.info("Class distribution appears after YOLO label files are available.")
 
-    with chart_columns[1]:
+    with overview_columns[1]:
         with st.container(border=True):
-            st.markdown('<div class="panel-kicker">SPLIT PROFILE</div><div class="panel-title">Images in each split</div>', unsafe_allow_html=True)
-            split_profile = pd.DataFrame(
-                [
-                    {"Split": name, "Images": int(detection["splits"][name]["images"])}
-                    for name in ("Train", "Validation", "Test")
-                ]
-            )
-            if int(split_profile["Images"].sum()) > 0:
-                split_chart = (
-                    alt.Chart(split_profile)
-                    .mark_line(color="#4e8c69", point=True, strokeWidth=3)
+            st.markdown('<div class="panel-kicker">LABEL COVERAGE</div><div class="panel-title">Which images are ready for detection</div>', unsafe_allow_html=True)
+            coverage = split_profile.melt(id_vars="Split", var_name="Status", value_name="Images")
+            if int(coverage["Images"].sum()) > 0:
+                coverage_chart = (
+                    alt.Chart(coverage)
+                    .mark_bar(cornerRadiusEnd=4)
                     .encode(
-                        x=alt.X("Split:N", sort=["Train", "Validation", "Test"], axis=alt.Axis(labelAngle=0), title="Split"),
-                        y=alt.Y("Images:Q", scale=alt.Scale(zero=True), title="Image files"),
+                        x=alt.X("Images:Q", stack="zero", title="Image files"),
+                        y=alt.Y("Split:N", sort=["Train", "Validation", "Test"], title=None),
+                        color=alt.Color(
+                            "Status:N",
+                            scale=alt.Scale(domain=["Paired labels", "Images without label"], range=["#4e8c69", "#d3a04f"]),
+                            legend=alt.Legend(title=None, orient="bottom"),
+                        ),
                         tooltip=[
                             alt.Tooltip("Split:N", title="Split"),
-                            alt.Tooltip("Images:Q", title="Image files", format=","),
+                            alt.Tooltip("Status:N", title="Status"),
+                            alt.Tooltip("Images:Q", title="Images", format=","),
                         ],
                     )
                     .properties(height=270)
                 )
                 st.altair_chart(
-                    split_chart,
+                    coverage_chart,
                     width="stretch",
-                    alt="Line chart of image file counts across the train, validation, and test splits.",
+                    alt="Paired labels and unpaired images by detection split, with 76 unpaired images in training.",
                 )
-                st.caption(f"{int(split_profile['Images'].sum()):,} image files across train, validation, and test.")
+                st.caption(f"{detection['total_paired']:,} of {detection['total_images']:,} image files have matching labels.")
             else:
                 st.info("Split sizes appear after image folders are added.")
+
+    distributions = detection.get("distributions", {})
+    class_by_split = pd.DataFrame(distributions.get("class_by_split", []))
+    geometry_columns = st.columns(2, gap="large")
+    with geometry_columns[0]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">CLASS DISTRIBUTION</div><div class="panel-title">Boxes by split</div>', unsafe_allow_html=True)
+            if not class_by_split.empty and int(class_by_split["Annotations"].sum()) > 0:
+                class_chart = (
+                    alt.Chart(class_by_split)
+                    .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                    .encode(
+                        x=alt.X("Split:N", sort=["Train", "Validation", "Test"], title=None),
+                        y=alt.Y("Annotations:Q", stack="zero", title="Bounding boxes"),
+                        color=alt.Color(
+                            "Class:N",
+                            scale=alt.Scale(domain=["Bird", "drone"], range=["#4e8c69", "#d3a04f"]),
+                            legend=alt.Legend(title=None, orient="bottom"),
+                        ),
+                        tooltip=["Split:N", "Class:N", alt.Tooltip("Annotations:Q", format=",")],
+                    )
+                    .properties(height=270)
+                )
+                st.altair_chart(class_chart, width="stretch", alt="Bird and drone box annotations across the train, validation, and test splits.")
+            else:
+                st.info("Class-by-split distribution appears after labels are profiled.")
+
+    with geometry_columns[1]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">OBJECT SCALE</div><div class="panel-title">Bounding-box area</div>', unsafe_allow_html=True)
+            area = pd.DataFrame(distributions.get("box_area", []))
+            if not area.empty and int(area["Annotations"].sum()) > 0:
+                area_chart = (
+                    alt.Chart(area)
+                    .mark_bar(color="#5b8c69", cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                    .encode(
+                        x=alt.X("Bin:N", sort=list(area["Bin"]), title="Box area as image share"),
+                        y=alt.Y("Annotations:Q", title="Bounding boxes"),
+                        tooltip=[alt.Tooltip("Bin:N", title="Box area"), alt.Tooltip("Annotations:Q", format=",")],
+                    )
+                    .properties(height=270)
+                )
+                st.altair_chart(area_chart, width="stretch", alt="Distribution of normalized bounding-box area in the detection dataset.")
+            else:
+                st.info("Bounding-box size distribution appears after labels are profiled.")
+
+    center_data = pd.DataFrame(distributions.get("box_centers", []))
+    location_columns = st.columns(2, gap="large")
+    with location_columns[0]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">OBJECT LOCATION</div><div class="panel-title">Where objects appear in the frame</div>', unsafe_allow_html=True)
+            if not center_data.empty and int(center_data["Annotations"].sum()) > 0:
+                center_chart = (
+                    alt.Chart(center_data)
+                    .mark_rect(cornerRadius=4)
+                    .encode(
+                        x=alt.X("X:N", sort=["0–25%", "25–50%", "50–75%", "75–100%"], title="Horizontal position"),
+                        y=alt.Y("Y:N", sort=["75–100%", "50–75%", "25–50%", "0–25%"], title="Vertical position"),
+                        color=alt.Color("Annotations:Q", scale=alt.Scale(scheme="yellowgreen"), title="Boxes"),
+                        tooltip=[alt.Tooltip("X:N", title="Horizontal"), alt.Tooltip("Y:N", title="Vertical"), alt.Tooltip("Annotations:Q", format=",")],
+                    )
+                    .properties(height=260)
+                )
+                st.altair_chart(center_chart, width="stretch", alt="Heatmap of bounding-box center positions across the aerial image frame.")
+            else:
+                st.info("Object-location heatmap appears after labels are profiled.")
+
+    with location_columns[1]:
+        with st.container(border=True):
+            st.markdown('<div class="panel-kicker">OBJECT SHAPE</div><div class="panel-title">Bounding-box aspect ratio</div>', unsafe_allow_html=True)
+            aspect = pd.DataFrame(distributions.get("box_aspect_ratio", []))
+            if not aspect.empty and int(aspect["Annotations"].sum()) > 0:
+                aspect_chart = (
+                    alt.Chart(aspect)
+                    .mark_bar(color="#d3a04f", cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                    .encode(
+                        x=alt.X("Bin:N", sort=list(aspect["Bin"]), title="Width ÷ height"),
+                        y=alt.Y("Annotations:Q", title="Bounding boxes"),
+                        tooltip=[alt.Tooltip("Bin:N", title="Aspect ratio"), alt.Tooltip("Annotations:Q", format=",")],
+                    )
+                    .properties(height=260)
+                )
+                st.altair_chart(aspect_chart, width="stretch", alt="Distribution of bounding-box width-to-height ratios in the detection dataset.")
+            else:
+                st.info("Bounding-box shape distribution appears after labels are profiled.")
 
 
 def _render_classification_dataset_charts(classification: dict) -> None:
@@ -942,11 +929,10 @@ def _render_classification_dataset_charts(classification: dict) -> None:
 
 
 def _render_dataset_overview(state: dict) -> None:
-    st.markdown(
-        '<div style="padding:.35rem 0 1rem"><div class="panel-kicker">PROJECT OVERVIEW</div><div class="panel-title">A clear view of what is ready.</div><p class="panel-copy">This page reflects the files currently in this project folder, including model checkpoints, evaluation reports and dataset splits.</p></div>',
-        unsafe_allow_html=True,
-    )
-    if st.button("Refresh project scan", type="secondary"):
+    detection = state["detection"]
+    classification = state["classification"]
+    _render_dataset_charts(detection, classification)
+    if st.button("Refresh project scan", type="secondary", icon=":material/refresh:"):
         scan_detection_dataset.clear()
         load_project_state.clear()
         st.rerun()
@@ -970,8 +956,6 @@ def _render_dataset_overview(state: dict) -> None:
                         unsafe_allow_html=True,
                     )
 
-    detection = state["detection"]
-    classification = state["classification"]
     data_column, health_column = st.columns([1.35, 1], gap="large")
     with data_column:
         with st.container(border=True):
@@ -980,7 +964,7 @@ def _render_dataset_overview(state: dict) -> None:
                 '<p class="panel-copy">Roboflow Universe dataset · version 1 · <a href="https://universe.roboflow.com/new-workspace-x00wt/drones-and-birds-0muie/dataset/1" target="_blank" rel="noopener noreferrer">CC BY 4.0 source</a></p>',
                 unsafe_allow_html=True,
             )
-            st.caption("Counts come from the files in this workspace; the project brief lists historical split sizes.")
+            st.caption(f"{detection.get('display_source', 'Dataset source unavailable.')} The project brief lists historical split sizes.")
             split_columns = st.columns(3, gap="small")
             for column, name in zip(split_columns, ("Train", "Validation", "Test")):
                 row = detection["splits"][name]
@@ -1014,14 +998,15 @@ def _render_dataset_overview(state: dict) -> None:
             _render_status_line("Classifier checkpoints", f"{len(state['checkpoints'])} available" if state["checkpoints"] else "None trained", "good" if state["checkpoints"] else "wait")
             _render_status_line("YOLO detector weights", "Available" if state["detector_available"] else "Not trained", "good" if state["detector_available"] else "neutral")
             config_ready = detection["config_paths_valid"]
-            _render_status_line("YOLO data.yaml paths", "Valid" if config_ready else "Needs attention", "good" if config_ready else "wait")
+            if config_ready is None:
+                _render_status_line("YOLO data.yaml paths", "Not hosted", "neutral")
+            else:
+                _render_status_line("YOLO data.yaml paths", "Valid" if config_ready else "Needs attention", "good" if config_ready else "wait")
             _render_status_line("Evaluation reports", f"{len(state['evaluations'])} saved" if state["evaluations"] else "None yet", "good" if state["evaluations"] else "neutral")
-            if not config_ready and detection["config_exists"]:
+            if config_ready is False and detection["config_exists"]:
                 st.caption("The current YAML points to folders that do not resolve from its location. Regenerate it after reviewing the unpaired images.")
-            if not config_ready and not detection["config_exists"]:
+            if config_ready is False and not detection["config_exists"]:
                 st.caption("No data.yaml was found. The project includes a helper to build one from supported split layouts.")
-
-    _render_dataset_charts(detection, classification)
 
     st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
     left, right = st.columns(2, gap="large")
@@ -1233,13 +1218,13 @@ def main() -> None:
     )
     state = load_project_state(str(PROJECT_ROOT))
     _render_brand(state)
-    _render_hero(state)
 
-    image_tab, overview_tab = st.tabs(["Image desk", "Project overview"])
-    with image_tab:
-        _render_image_desk(state)
+    overview_tab, image_tab = st.tabs(["Project overview", "Image desk"])
     with overview_tab:
         _render_dataset_overview(state)
+    with image_tab:
+        _render_hero(state)
+        _render_image_desk(state)
 
     st.markdown(
         '<div class="footnote">AeroScope · Local bird/drone image analysis · Classification needs class-folder data and a trained checkpoint; YOLO detection needs detector weights.</div>',

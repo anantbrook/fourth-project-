@@ -71,6 +71,11 @@ if /I "%~1"=="--with-yolo" (
 )
 
 echo.
+echo === Build the shareable detection dashboard profile ===
+call %PYTHON% -m aerial_ai.dataset_profile --data-dir . --output reports\dataset_profile.json
+if errorlevel 1 goto :failed
+
+echo.
 echo === Build the model comparison report ===
 call %PYTHON% compare_models.py --artifacts-dir artifacts --output reports\model_comparison.md
 if errorlevel 1 goto :failed

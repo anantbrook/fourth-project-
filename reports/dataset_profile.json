@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "profile_type": "yolo_detection_aggregate",
+  "profile_source": "local YOLO scan; aggregate counts and binned geometry only",
+  "generated_at_utc": "2026-11-30T15:09:19Z",
+  "generator": "aerial_ai.dataset_profile",
+  "splits": {
+    "Train": {
+      "images": 2804,
+      "labels": 2728,
+      "paired": 2728,
+      "unpaired": 76,
+      "orphan_labels": 0,
+      "objects": {
+        "Bird": 2566,
+        "drone": 1357
+      },
+      "invalid_rows": 0
+    },
+    "Validation": {
+      "images": 448,
+      "labels": 448,
+      "paired": 448,
+      "unpaired": 0,
+      "orphan_labels": 0,
+      "objects": {
+        "Bird": 414,
+        "drone": 249
+      },
+      "invalid_rows": 0
+    },
+    "Test": {
+      "images": 224,
+      "labels": 224,
+      "paired": 224,
+      "unpaired": 0,
+      "orphan_labels": 0,
+      "objects": {
+        "Bird": 177,
+        "drone": 96
+      },
+      "invalid_rows": 0
+    }
+  },
+  "config_exists": true,
+  "config_paths_valid": true,
+  "total_images": 3476,
+  "total_labels": 3400,
+  "total_paired": 3400,
+  "total_unpaired": 76,
+  "total_orphan_labels": 0,
+  "total_objects": {
+    "Bird": 3157,
+    "drone": 1702
+  },
+  "invalid_rows": 0,
+  "distributions": {
+    "class_by_split": [
+      {
+        "Split": "Train",
+        "Class": "Bird",
+        "Annotations": 2566
+      },
+      {
+        "Split": "Train",
+        "Class": "drone",
+        "Annotations": 1357
+      },
+      {
+        "Split": "Validation",
+        "Class": "Bird",
+        "Annotations": 414
+      },
+      {
+        "Split": "Validation",
+        "Class": "drone",
+        "Annotations": 249
+      },
+      {
+        "Split": "Test",
+        "Class": "Bird",
+        "Annotations": 177
+      },
+      {
+        "Split": "Test",
+        "Class": "drone",
+        "Annotations": 96
+      }
+    ],
+    "box_area": [
+      {
+        "Bin": "< 0.5%",
+        "Annotations": 587
+      },
+      {
+        "Bin": "0.5\u20132%",
+        "Annotations": 640
+      },
+      {
+        "Bin": "2\u20136%",
+        "Annotations": 667
+      },
+      {
+        "Bin": "\u2265 6%",
+        "Annotations": 2965
+      }
+    ],
+    "box_aspect_ratio": [
+      {
+        "Bin": "< 0.5",
+        "Annotations": 589
+      },
+      {
+        "Bin": "0.5\u20131.0",
+        "Annotations": 1934
+      },
+      {
+        "Bin": "1.0\u20132.0",
+        "Annotations": 1801
+      },
+      {
+        "Bin": "\u2265 2.0",
+        "Annotations": 535
+      }
+    ],
+    "box_centers": [
+      {
+        "X": "0\u201325%",
+        "Y": "0\u201325%",
+        "Annotations": 54
+      },
+      {
+        "X": "25\u201350%",
+        "Y": "0\u201325%",
+        "Annotations": 117
+      },
+      {
+        "X": "50\u201375%",
+        "Y": "0\u201325%",
+        "Annotations": 117
+      },
+      {
+        "X": "75\u2013100%",
+        "Y": "0\u201325%",
+        "Annotations": 55
+      },
+      {
+        "X": "0\u201325%",
+        "Y": "25\u201350%",
+        "Annotations": 121
+      },
+      {
+        "X": "25\u201350%",
+        "Y": "25\u201350%",
+        "Annotations": 905
+      },
+      {
+        "X": "50\u201375%",
+        "Y": "25\u201350%",
+        "Annotations": 995
+      },
+      {
+        "X": "75\u2013100%",
+        "Y": "25\u201350%",
+        "Annotations": 120
+      },
+      {
+        "X": "0\u201325%",
+        "Y": "50\u201375%",
+        "Annotations": 142
+      },
+      {
+        "X": "25\u201350%",
+        "Y": "50\u201375%",
+        "Annotations": 907
+      },
+      {
+        "X": "50\u201375%",
+        "Y": "50\u201375%",
+        "Annotations": 906
+      },
+      {
+        "X": "75\u2013100%",
+        "Y": "50\u201375%",
+        "Annotations": 145
+      },
+      {
+        "X": "0\u201325%",
+        "Y": "75\u2013100%",
+        "Annotations": 67
+      },
+      {
+        "X": "25\u201350%",
+        "Y": "75\u2013100%",
+        "Annotations": 84
+      },
+      {
+        "X": "50\u201375%",
+        "Y": "75\u2013100%",
+        "Annotations": 63
+      },
+      {
+        "X": "75\u2013100%",
+        "Y": "75\u2013100%",
+        "Annotations": 61
+      }
+    ]
+  }
+}

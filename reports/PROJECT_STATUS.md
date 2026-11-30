@@ -8,7 +8,8 @@
 - Held-out evaluation with per-class precision/recall/F1, confusion matrix, and report files
 - Single-image and folder prediction command
 - Streamlit image desk with optional YOLO box rendering
-- Project overview with dataset split line chart, annotation pie chart, classifier metric charts, and training history curves
+- Chart-first project overview with annotation mix, label coverage, class-by-split, bounding-box size, shape, and location charts; classifier metric charts and training history curves appear after measured model runs
+- Shareable aggregate `reports/dataset_profile.json` for the hosted dashboard, containing counts and binned geometry only (no images, filenames, or raw labels)
 - YOLO dataset YAML builder and optional training command
 - Model comparison report generator
 
@@ -32,4 +33,4 @@ The checked-in `data.yaml` uses paths relative to the project root (`Train/Image
 - The separate classifier data in `datasets/classification_dataset/{train,valid,test}/{bird,drone}`
 - Trained classifier checkpoints and held-out evaluation reports
 - Optional YOLO training after reviewing unpaired images
-- Final app demonstration video after trained weights are available
+- A trained classifier or detector if image-level predictions are required in the app

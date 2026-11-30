@@ -88,6 +88,10 @@ Upload an image in the **Image desk** for a bird/drone prediction. If detector w
 
 The overview also includes the four proposed field applications from the capstone brief. Its classifier workflow card offers the comparison notebook as a direct download; after running it from the project root, refresh the scan to show the generated metrics and charts.
 
+## Capstone explanation pack
+
+The detailed report and narrated presentation are in [`output/project_explanation/`](output/project_explanation/): [editable DOCX report](output/project_explanation/AeroScope_Project_Explanation_Report.docx), [PDF report](output/project_explanation/AeroScope_Project_Explanation_Report.pdf), [narrated 10-minute video](output/project_explanation/AeroScope_10_Minute_Project_Explanation.mp4), [speaking script](output/project_explanation/AeroScope_10_Minute_Speaking_Script.md), and [subtitle file](output/project_explanation/AeroScope_10_Minute_Subtitles.srt). The video includes a selectable English caption track. The report and talk track distinguish the brief's reference counts from the current local YOLO scan and do not invent classifier results.
+
 ## Manual classifier commands
 
 ```powershell

@@ -48,6 +48,14 @@ Then run this one-click workflow from the project folder:
 
 When the classification folders are present, it trains and evaluates all four classifiers, writes the comparison report, and opens Streamlit. If the dataset is not present, it clearly skips training and still opens the app so the setup status is visible. Keep the command window open while using the app.
 
+For a menu that can also open the project report, video, and speaking script, start:
+
+```powershell
+.\AeroScope_Launcher.bat
+```
+
+The launcher offers the standard four-model workflow and the optional YOLO training workflow, along with shortcuts to the explanation materials in `output/project_explanation/`.
+
 The optional YOLOv8 detector is separate from image classification. Review the 76 unpaired training images, install `requirements-yolo.txt`, then run:
 
 ```powershell

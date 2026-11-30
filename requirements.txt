@@ -6,3 +6,4 @@ matplotlib
 numpy
 pandas
 altair
+ultralytics==8.4.223

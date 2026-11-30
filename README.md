@@ -1,12 +1,12 @@
 # AeroScope: Bird and drone image intelligence
 
-AeroScope is a capstone project for classifying aerial images as **bird** or **drone**, comparing four image classifiers, and optionally detecting both classes with YOLOv8. The Streamlit app provides an image desk for inference and a project overview for dataset readiness and measured model metrics.
+AeroScope is a capstone project for analyzing aerial images of **birds** and **drones**. It includes a YOLOv8 object detector for locating both classes and a four-model whole-image classification workflow. The Streamlit app provides an image desk for inference and a project overview for dataset readiness and measured model metrics.
 
 ![AeroScope project overview](assets/aeroscope-preview.png)
 
 ## Project status
 
-The current workspace includes the YOLO detection export, with 3,476 images and 3,400 paired label files. Seventy-six training images have no matching label and should be reviewed before detector training. The separate class-folder dataset for image classification and trained checkpoints are not in this workspace, so there are no measured Precision, Recall, or F1 scores yet. The app and notebook report that state instead of showing placeholder scores.
+The current workspace includes the YOLO detection export, with 3,476 images and 3,400 paired label files. Seventy-six training images have no matching label and should be reviewed before further detector training. The Streamlit app ships with a YOLO detector checkpoint trained from this export and runs it on uploaded images, returning object boxes and per-class counts. Its held-out detection metrics and limitations are documented in [`models/MODEL_CARD.md`](models/MODEL_CARD.md). The separate class-folder dataset and whole-image classifier checkpoints are not in this workspace, so classifier Precision, Recall, and F1 scores are still unavailable. The app and notebook report that honestly instead of showing placeholder scores.
 
 The supplied project brief and evaluation screenshots describe the project scope and presentation rubric. The runnable source code and actual files in this repository determine the current data counts and results.
 
@@ -56,14 +56,14 @@ For a menu that can also open the project report, video, and speaking script, st
 
 The launcher offers the standard four-model workflow and the optional YOLO training workflow, along with shortcuts to the explanation materials in `output/project_explanation/`.
 
-The optional YOLOv8 detector is separate from image classification. Review the 76 unpaired training images, install `requirements-yolo.txt`, then run:
+YOLO object detection is separate from whole-image classification. The app includes `models/bird_drone_yolov8n.pt` and runs it on uploaded images by default. To retrain the detector, review the 76 unpaired training images, then run:
 
 ```powershell
 python -m pip install -r requirements-yolo.txt
 .\run_all.bat --with-yolo
 ```
 
-That option prepares `data.yaml`, trains the detector, then proceeds to the comparison report and Streamlit. YOLO training may take a while and may download pretrained weights. The default batch run does not start detector training.
+That option prepares `data.yaml`, trains the detector, then proceeds to the comparison report and Streamlit. YOLO training may take a while and may download pretrained weights. The default batch run does not start detector retraining; its packaged detector remains available. See the model card for the checkpoint's training setup, held-out metrics, and license note.
 
 ## Models and evaluation
 
@@ -92,7 +92,7 @@ After training, open the app directly with:
 python -m streamlit run aerial_ai/streamlit_app.py
 ```
 
-The app opens on **Project overview**, with a chart-first dashboard. Its YOLO section shows annotation mix, label coverage, boxes by split, bounding-box area, bounding-box shape, and object-position heatmap from the current dataset scan or the committed aggregate profile. Switch to **Bird/Drone classification** for the classifier split charts; when class folders are missing, these use the clearly labeled Project Title.docx reference counts. Model comparison charts and training loss/F1 curves appear only when real run reports and histories exist. Use **Refresh project scan** after running training while the app is open. In **Image desk**, upload an image for a bird/drone prediction; if detector weights are available, the app can also render YOLO boxes.
+The app opens on **Project overview**, with a chart-first dashboard. Its YOLO section shows annotation mix, label coverage, boxes by split, bounding-box area, bounding-box shape, and object-position heatmap from the current dataset scan or the committed aggregate profile. Switch to **Bird/Drone classification** for the classifier split charts; when class folders are missing, these use the clearly labeled Project Title.docx reference counts. Model comparison charts and training loss/F1 curves appear only when real run reports and histories exist. Use **Refresh project scan** after running training while the app is open. In **Image desk**, upload an image to run the bundled detector and render YOLO boxes. If a trained classifier checkpoint is present, the app also shows whole-image class probabilities.
 
 The overview also includes the four proposed field applications from the capstone brief. Its classifier workflow card offers the comparison notebook as a direct download; after running it from the project root, refresh the scan to show the generated metrics and charts.
 
@@ -121,4 +121,4 @@ python train_yolo.py --data data.yaml --epochs 50
 
 The local detection folder scan differs from historical counts in the project brief; `reports/PROJECT_STATUS.md` records the measured local inventory. The dataset attribution and license information are included in `README.dataset.txt` and `README.roboflow.txt` (CC BY 4.0). Follow the dataset provider's attribution terms when redistributing data.
 
-Raw dataset folders, generated model weights, temporary files, and browser review screenshots are excluded from Git. The notebook, source code, app theme, documentation, and status reports are included.
+Raw dataset folders, temporary files, and browser review screenshots are excluded from Git. The bundled detector checkpoint, notebook, source code, app theme, documentation, and status reports are included.

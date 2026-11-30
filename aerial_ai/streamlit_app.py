@@ -14,17 +14,29 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-PROJECT_ROOT_STRING = str(PROJECT_ROOT)
-if PROJECT_ROOT_STRING not in sys.path:
-    # Streamlit Cloud can launch this file with aerial_ai/ as sys.path[0].
-    # Add the repository root so package imports work in both launch modes.
-    sys.path.insert(0, PROJECT_ROOT_STRING)
+APP_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = APP_DIR.parent
+for import_path in (PROJECT_ROOT, APP_DIR):
+    import_path_string = str(import_path)
+    if import_path_string not in sys.path:
+        # Streamlit Cloud may put aerial_ai/ rather than the repository root
+        # first on sys.path, depending on how the app was launched.
+        sys.path.insert(0, import_path_string)
 
-from aerial_ai.dataset_profile import (
-    is_valid_detection_profile,
-    scan_detection_dataset as scan_local_detection_dataset,
-)
+try:
+    from aerial_ai.dataset_profile import (
+        is_valid_detection_profile,
+        scan_detection_dataset as scan_local_detection_dataset,
+    )
+except ModuleNotFoundError as exc:
+    # Keep the app runnable when Streamlit executes this file as a script and
+    # the package root is not importable; the helper lives beside this file.
+    if exc.name not in {"aerial_ai", "aerial_ai.dataset_profile"}:
+        raise
+    from dataset_profile import (
+        is_valid_detection_profile,
+        scan_detection_dataset as scan_local_detection_dataset,
+    )
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 MODEL_LABELS = {
@@ -38,7 +50,8 @@ BRIEF_CLASSIFICATION_COUNTS = {
     "Validation": {"Bird": 217, "drone": 225},
     "Test": {"Bird": 121, "drone": 94},
 }
-DEFAULT_DETECTOR = Path("yolo_runs/bird_drone/weights/best.pt")
+DEFAULT_DETECTOR = Path("models/bird_drone_yolov8n.pt")
+DETECTOR_FALLBACKS = (Path("yolo_runs/bird_drone/weights/best.pt"),)
 
 
 CSS = """
@@ -184,7 +197,12 @@ div[data-testid="stTextInput"] input, div[data-testid="stSelectbox"] [data-basew
 
 @st.cache_resource(max_entries=4)
 def cached_classifier(checkpoint_path: str, checkpoint_revision: str):
-    from aerial_ai.runtime import load_model_bundle
+    try:
+        from aerial_ai.runtime import load_model_bundle
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"aerial_ai", "aerial_ai.runtime"}:
+            raise
+        from runtime import load_model_bundle
 
     return load_model_bundle(checkpoint_path)
 
@@ -214,7 +232,12 @@ def _classifier_result(checkpoint_path: Path, image: Image.Image, image_digest: 
         return cached
 
     model, checkpoint, device = cached_classifier(str(checkpoint_path), revision)
-    from aerial_ai.runtime import predict_pil
+    try:
+        from aerial_ai.runtime import predict_pil
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"aerial_ai", "aerial_ai.runtime"}:
+            raise
+        from runtime import predict_pil
 
     result = {
         "signature": signature,
@@ -239,12 +262,21 @@ def _detector_result(weights_path: Path, image: Image.Image, image_digest: str) 
     boxes = result.boxes
     count = len(boxes) if boxes is not None else 0
     confidence_values = boxes.conf.detach().cpu().tolist() if count else []
+    class_counts: dict[str, int] = {}
+    if count:
+        class_ids = boxes.cls.detach().cpu().tolist()
+        for class_id in class_ids:
+            index = int(class_id)
+            names = result.names
+            label = names.get(index, str(index)) if isinstance(names, dict) else names[index]
+            class_counts[str(label)] = class_counts.get(str(label), 0) + 1
     rendered = result.plot()
     overlay = io.BytesIO()
     Image.fromarray(rendered[:, :, ::-1]).save(overlay, format="PNG")
     summary = {
         "signature": signature,
         "count": count,
+        "class_counts": class_counts,
         "average_confidence": sum(confidence_values) / len(confidence_values) if confidence_values else None,
         "overlay": overlay.getvalue(),
     }
@@ -370,11 +402,31 @@ def load_project_state(project_root: str) -> dict:
                     training_histories[path.parent.name] = records
             except (OSError, csv.Error, ValueError):
                 continue
-    detector_path = root / DEFAULT_DETECTOR
+    detector_candidates = [root / DEFAULT_DETECTOR, *(root / path for path in DETECTOR_FALLBACKS)]
+    detector_path = next((path for path in detector_candidates if path.is_file()), detector_candidates[0])
+    detection_evaluation = None
+    detection_report_path = root / "reports" / "yolo_detection_evaluation.json"
+    if detection_report_path.is_file():
+        try:
+            candidate = json.loads(detection_report_path.read_text(encoding="utf-8"))
+            metric_names = ("precision", "recall", "f1_score", "map_50", "map_50_95")
+            if (
+                candidate.get("schema_version") == 1
+                and candidate.get("task") == "object_detection"
+                and all(
+                    isinstance(candidate.get(name), (int, float))
+                    and 0 <= candidate[name] <= 1
+                    for name in metric_names
+                )
+            ):
+                detection_evaluation = candidate
+        except (OSError, json.JSONDecodeError):
+            pass
     return {
         "checkpoints": checkpoints,
         "evaluations": evaluations,
         "training_histories": training_histories,
+        "detection_evaluation": detection_evaluation,
         "classification": scan_classification_dataset(project_root),
         "detection": scan_detection_dataset(project_root),
         "detector_path": detector_path,
@@ -383,7 +435,10 @@ def load_project_state(project_root: str) -> dict:
 
 
 def _render_brand(state: dict) -> None:
-    if state["checkpoints"]:
+    if state["detector_available"] and not state["checkpoints"]:
+        status_label = "BIRD / DRONE DETECTOR READY"
+        status_style = "good"
+    elif state["checkpoints"]:
         status_label = "CLASSIFIER AVAILABLE"
         status_style = "good"
     elif state["classification"]["ready"]:
@@ -418,8 +473,8 @@ def _render_hero(state: dict) -> None:
           <div class="hero-copy">
             <div class="eyebrow"><span class="eyebrow-mark"></span> BIRD &amp; DRONE ANALYSIS</div>
             <h1>Know what <br>flies <span>overhead.</span></h1>
-            <p>Bring an aerial image into focus. Review a bird-or-drone classification, then add object detection when your YOLO model is ready.</p>
-            <div class="hero-tags"><span class="hero-tag">IMAGE CLASSIFICATION</span><span class="hero-tag">OPTIONAL YOLO DETECTION</span></div>
+            <p>Upload an aerial image to see bird and drone object detections. Add a trained image classifier when you need a whole-image probability score.</p>
+            <div class="hero-tags"><span class="hero-tag">BIRD / DRONE DETECTION</span><span class="hero-tag">WHOLE-IMAGE CLASSIFIER OPTIONAL</span></div>
           </div>
           <div class="hero-art" aria-hidden="true">
             <div class="radar-wrap">
@@ -455,18 +510,21 @@ def _render_hero(state: dict) -> None:
     total_images = detection["total_images"]
     if state["checkpoints"]:
         model_value = f"{len(state['checkpoints'])} ready"
+    elif state["detector_available"]:
+        model_value = "Detector ready"
     elif state["classification"]["ready"]:
         model_value = "Training needed"
     else:
         model_value = "Data needed"
     data_value = f"{total_images:,}" if total_images else "Not found"
     evaluation_value = f"{len(state['evaluations'])} reports" if state["evaluations"] else "Pending"
+    model_stat_label = "CLASSIFIER MODELS" if state["checkpoints"] else "MODEL STATUS"
     st.markdown(
         f"""
         <div class="stat-strip">
-          <div class="stat-card"><div><div class="stat-label">CLASSIFIER MODELS</div><div class="stat-value">{html.escape(model_value)}</div></div><div class="stat-icon">◉</div></div>
+          <div class="stat-card"><div><div class="stat-label">{html.escape(model_stat_label)}</div><div class="stat-value">{html.escape(model_value)}</div></div><div class="stat-icon">◉</div></div>
           <div class="stat-card"><div><div class="stat-label">DETECTION IMAGE FILES</div><div class="stat-value">{html.escape(data_value)}</div></div><div class="stat-icon">⌁</div></div>
-          <div class="stat-card"><div><div class="stat-label">EVALUATION</div><div class="stat-value">{html.escape(evaluation_value)}</div></div><div class="stat-icon">↗</div></div>
+          <div class="stat-card"><div><div class="stat-label">CLASSIFIER EVALUATION</div><div class="stat-value">{html.escape(evaluation_value)}</div></div><div class="stat-icon">↗</div></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -487,7 +545,7 @@ def _resolve_user_path(value: str) -> Path:
 
 def _render_image_desk(state: dict) -> None:
     st.markdown(
-        '<div style="padding:.35rem 0 1rem"><div class="panel-kicker">ANALYSIS DESK</div><div class="panel-title">One image, a clearer read.</div><p class="panel-copy">Choose an aerial photo to see the prediction and confidence from any trained models in this workspace.</p></div>',
+        '<div style="padding:.35rem 0 1rem"><div class="panel-kicker">ANALYSIS DESK</div><div class="panel-title">One image, a clearer read.</div><p class="panel-copy">Upload a photo for bird/drone object boxes and confidence. A separate classifier can add one whole-image score.</p></div>',
         unsafe_allow_html=True,
     )
     upload_column, control_column = st.columns([1.48, 1], gap="large")
@@ -527,7 +585,7 @@ def _render_image_desk(state: dict) -> None:
 
     with control_column:
         with st.container(border=True):
-            st.markdown('<div class="panel-kicker">02 / MODEL CONTROLS</div><div class="panel-title">Choose your analysis</div><p class="panel-copy">Only trained checkpoints appear as available models.</p>', unsafe_allow_html=True)
+            st.markdown('<div class="panel-kicker">02 / MODEL CONTROLS</div><div class="panel-title">Choose your analysis</div><p class="panel-copy">The included bird/drone detector runs on each uploaded image. A separate image classifier can be added after training.</p>', unsafe_allow_html=True)
             if state["checkpoints"]:
                 checkpoint_labels = {
                     str(path): f"{MODEL_LABELS.get(path.parent.name, path.parent.name)}  ·  {path.parent.name}"
@@ -549,25 +607,25 @@ def _render_image_desk(state: dict) -> None:
                     st.caption("Inside datasets/classification_dataset/:")
                     st.code("train/{bird,drone}\nvalid/{bird,drone}\ntest/{bird,drone}", language="text")
 
-            with st.expander("Optional object detection", expanded=False):
-                st.caption("YOLOv8 draws object boxes when detector weights are available.")
+            with st.expander("Bird/drone object detection", expanded=state["detector_available"]):
+                st.caption("YOLOv8 locates and labels birds and drones in the uploaded image.")
                 detector_value = st.text_input(
                     "Detector checkpoint path",
-                    value=str(DEFAULT_DETECTOR).replace("\\", "/"),
+                    value=str(state["detector_path"].relative_to(PROJECT_ROOT)).replace("\\", "/"),
                     key="aeroscope_yolo_path",
                 )
                 detector_path = _resolve_user_path(detector_value)
                 run_detection = st.checkbox(
                     "Run detections on this image",
-                    value=False,
+                    value=state["detector_available"],
                     disabled=not detector_path.is_file(),
                     key="aeroscope_run_yolo",
                 )
                 if detector_path.is_file():
-                    st.markdown('<span class="pill good">DETECTOR AVAILABLE</span>', unsafe_allow_html=True)
+                    st.markdown('<span class="pill good">BIRD / DRONE DETECTOR READY</span>', unsafe_allow_html=True)
                 else:
                     st.markdown('<span class="pill neutral">NO DETECTOR WEIGHTS</span>', unsafe_allow_html=True)
-                    st.caption("Train YOLOv8 or choose an existing weights file to enable detection.")
+                    st.caption("Choose a compatible YOLO weights file to enable object detection.")
 
     if uploaded is None or image is None or image_bytes is None:
         return
@@ -581,16 +639,44 @@ def _render_image_desk(state: dict) -> None:
             st.markdown('<div class="panel-kicker">IMAGE CLASSIFICATION</div>', unsafe_allow_html=True)
             if selected_checkpoint is None:
                 next_step = (
-                    "Your class folders are ready. Train one of the project models to see bird/drone scores here."
+                    "The included YOLO detector can identify bird/drone objects. Train a separate classifier to get one whole-image score."
+                    if state["detector_available"]
+                    else "Your class folders are ready. Train one of the project models to see bird/drone scores here."
                     if state["classification"]["ready"]
                     else "The image is ready. Add the separate class-folder dataset and train a model to see bird/drone scores here."
                 )
+                state_title = "No whole-image classifier" if state["detector_available"] else "Waiting for a trained classifier"
+                state_icon = "i" if state["detector_available"] else "—"
                 st.markdown(
-                    '<div class="model-state"><div class="model-state-icon">—</div><div><div class="model-state-title">Waiting for a trained classifier</div><div class="model-state-copy">'
+                    '<div class="model-state"><div class="model-state-icon">'
+                    + state_icon
+                    + '</div><div><div class="model-state-title">'
+                    + html.escape(state_title)
+                    + '</div><div class="model-state-copy">'
                     + html.escape(next_step)
                     + "</div></div></div>",
                     unsafe_allow_html=True,
                 )
+                detection_evaluation = state.get("detection_evaluation")
+                if detection_evaluation:
+                    st.markdown('<div style="height:.55rem"></div><div class="panel-kicker">DETECTOR · HELD-OUT TEST</div>', unsafe_allow_html=True)
+                    precision_column, recall_column, f1_column = st.columns(3)
+                    precision_column.metric("Precision", f"{detection_evaluation['precision']:.3f}")
+                    recall_column.metric("Recall", f"{detection_evaluation['recall']:.3f}")
+                    f1_column.metric("F1-score", f"{detection_evaluation['f1_score']:.3f}")
+                    st.caption(
+                        f"Object-detection results on {detection_evaluation.get('images', 0):,} held-out images. "
+                        "These box-level scores are separate from whole-image classifier metrics."
+                    )
+                    model_card_path = PROJECT_ROOT / "models" / "MODEL_CARD.md"
+                    if model_card_path.is_file():
+                        st.download_button(
+                            "Download detector model card",
+                            data=model_card_path.read_bytes(),
+                            file_name="AeroScope_Detector_Model_Card.md",
+                            mime="text/markdown",
+                            width="stretch",
+                        )
             else:
                 try:
                     with st.spinner("Reading the image with your classifier…"):
@@ -613,7 +699,7 @@ def _render_image_desk(state: dict) -> None:
         with st.container(border=True):
             st.markdown('<div class="panel-kicker">OBJECT DETECTION</div>', unsafe_allow_html=True)
             if not run_detection:
-                st.markdown('<div class="model-state"><div class="model-state-icon">⌖</div><div><div class="model-state-title">Detection is optional</div><div class="model-state-copy">Add YOLO weights in Model controls and enable detection to see labeled boxes.</div></div></div>', unsafe_allow_html=True)
+                st.markdown('<div class="model-state"><div class="model-state-icon">⌖</div><div><div class="model-state-title">Detection is paused</div><div class="model-state-copy">Turn on “Run detections on this image” in Model controls to see labeled boxes.</div></div></div>', unsafe_allow_html=True)
             else:
                 try:
                     with st.spinner("Locating objects in the image…"):
@@ -622,8 +708,11 @@ def _render_image_desk(state: dict) -> None:
                     if count:
                         st.metric("Objects found", count)
                         st.caption(f"Average detection confidence · {result['average_confidence']:.1%}")
+                        count_columns = st.columns(max(1, min(2, len(result["class_counts"]))))
+                        for column, (class_name, class_count) in zip(count_columns, result["class_counts"].items()):
+                            column.metric(f"{class_name} objects", class_count)
                     else:
-                        st.caption("No objects were found above the detector's confidence threshold.")
+                        st.info("No bird or drone was found above the detector confidence threshold. Try a clearer image with the object larger in frame.")
                     st.image(
                         result["overlay"],
                         caption="YOLOv8 detection overlay",
@@ -631,7 +720,7 @@ def _render_image_desk(state: dict) -> None:
                         alt="Uploaded aerial image with YOLOv8 detection boxes and labels.",
                     )
                 except ImportError:
-                    st.error("Install the optional detector packages with: python -m pip install -r requirements-yolo.txt")
+                    st.error("The detector runtime is missing. Install the project dependencies with `python -m pip install -r requirements.txt`, then restart the app.")
                 except Exception as exc:
                     st.error("YOLOv8 could not analyze this image.", icon=":material/error:")
                     with st.expander("Technical details"):
@@ -946,7 +1035,7 @@ def _render_dataset_overview(state: dict) -> None:
 
     with st.expander("Project purpose and field applications", expanded=False):
         st.markdown(
-            "The capstone classifies aerial images as Bird or Drone, with YOLOv8 as an optional box-detection track. These are proposed application areas from the project brief, not measured operational outcomes."
+            "The capstone analyzes aerial images of birds and drones with YOLOv8 object detection and a separate whole-image classification workflow. These are proposed application areas from the project brief, not measured operational outcomes."
         )
         use_cases = (
             ("01", "Wildlife protection", "Review bird activity near wind farms and airports."),
@@ -1009,7 +1098,13 @@ def _render_dataset_overview(state: dict) -> None:
                 _render_status_line("YOLO data.yaml paths", "Not hosted", "neutral")
             else:
                 _render_status_line("YOLO data.yaml paths", "Valid" if config_ready else "Needs attention", "good" if config_ready else "wait")
-            _render_status_line("Evaluation reports", f"{len(state['evaluations'])} saved" if state["evaluations"] else "None yet", "good" if state["evaluations"] else "neutral")
+            evaluation_labels = []
+            if state["evaluations"]:
+                evaluation_labels.append(f"{len(state['evaluations'])} classifier")
+            if state.get("detection_evaluation"):
+                evaluation_labels.append("1 detector")
+            evaluation_summary = " / ".join(evaluation_labels) if evaluation_labels else "None yet"
+            _render_status_line("Evaluation reports", evaluation_summary, "good" if evaluation_labels else "neutral")
             if config_ready is False and detection["config_exists"]:
                 st.caption("The current YAML points to folders that do not resolve from its location. Regenerate it after reviewing the unpaired images.")
             if config_ready is False and not detection["config_exists"]:
@@ -1044,10 +1139,10 @@ def _render_dataset_overview(state: dict) -> None:
 
     with right:
         with st.container(border=True):
-            st.markdown('<div class="panel-kicker">DETECTION WORKFLOW</div><div class="panel-title">Prepare YOLOv8</div>', unsafe_allow_html=True)
-            st.markdown('<p class="panel-copy">After reviewing unlabeled images, rebuild the dataset paths with the included helper. Training also needs the optional Ultralytics package.</p>', unsafe_allow_html=True)
+            st.markdown('<div class="panel-kicker">DETECTION WORKFLOW</div><div class="panel-title">Use or retrain YOLOv8</div>', unsafe_allow_html=True)
+            st.markdown('<p class="panel-copy">The bundled detector is ready for image uploads. To retrain it, review unlabeled images and rebuild the dataset paths first.</p>', unsafe_allow_html=True)
             st.code("python prepare_yolo.py --data-dir . --class-names Bird drone", language="powershell")
-            st.caption("Then train with: python train_yolo.py --data data.yaml --epochs 50")
+            st.caption("Then train with: python train_yolo.py --data data.yaml --epochs 50. Retraining uses Ultralytics and may take a while.")
 
     if state["evaluations"]:
         st.markdown("<div style='height:.35rem'></div>", unsafe_allow_html=True)
@@ -1234,7 +1329,7 @@ def main() -> None:
         _render_image_desk(state)
 
     st.markdown(
-        '<div class="footnote">AeroScope · Local bird/drone image analysis · Classification needs class-folder data and a trained checkpoint; YOLO detection needs detector weights.</div>',
+        '<div class="footnote">AeroScope · The bundled YOLO model detects bird/drone objects. Whole-image classification and its Precision, Recall, and F1 scores need the separate class-folder dataset and trained checkpoints.</div>',
         unsafe_allow_html=True,
     )
 

@@ -7,18 +7,25 @@ import html
 import io
 import json
 from pathlib import Path
+import sys
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 from PIL import Image
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT_STRING = str(PROJECT_ROOT)
+if PROJECT_ROOT_STRING not in sys.path:
+    # Streamlit Cloud can launch this file with aerial_ai/ as sys.path[0].
+    # Add the repository root so package imports work in both launch modes.
+    sys.path.insert(0, PROJECT_ROOT_STRING)
+
 from aerial_ai.dataset_profile import (
     is_valid_detection_profile,
     scan_detection_dataset as scan_local_detection_dataset,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 MODEL_LABELS = {
     "custom_cnn": "Custom CNN",
